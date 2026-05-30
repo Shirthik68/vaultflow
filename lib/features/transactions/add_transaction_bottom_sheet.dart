@@ -11,6 +11,7 @@ import 'package:vaultflow/core/services/permission_service.dart';
 import 'package:vaultflow/core/services/ocr_service.dart';
 import 'package:vaultflow/core/widgets/ocr_scanner_overlay.dart';
 import 'package:vaultflow/core/widgets/voice_wave_widget.dart';
+import 'package:vaultflow/core/services/nlp_parser_service.dart';
 
 class AddTransactionBottomSheet extends ConsumerStatefulWidget {
   final bool startOcr;
@@ -38,6 +39,7 @@ class _AddTransactionBottomSheetState extends ConsumerState<AddTransactionBottom
   bool _isScanningReceipt = false;
   List<OCRTextBox> _detectedBoxes = [];
   late TextEditingController _amountController;
+  late TextEditingController _voiceInputController;
 
   late AnimationController _voiceWaveController;
 
@@ -54,6 +56,7 @@ class _AddTransactionBottomSheetState extends ConsumerState<AddTransactionBottom
   void initState() {
     super.initState();
     _amountController = TextEditingController(text: '500');
+    _voiceInputController = TextEditingController();
     _voiceWaveController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1000),
@@ -72,35 +75,60 @@ class _AddTransactionBottomSheetState extends ConsumerState<AddTransactionBottom
   @override
   void dispose() {
     _amountController.dispose();
+    _voiceInputController.dispose();
     _voiceWaveController.dispose();
     super.dispose();
   }
 
   void _toggleVoiceListening() {
-    HapticFeedback.heavyImpact();
+    HapticFeedback.mediumImpact();
     setState(() {
       _voiceListening = !_voiceListening;
+      if (_voiceListening) {
+        _voiceWaveController.repeat();
+        _voiceInputController.clear();
+      } else {
+        _voiceWaveController.stop();
+      }
     });
-    if (_voiceListening) {
-      _voiceWaveController.repeat();
-      // Simulate speech recognition
-      Future.delayed(const Duration(milliseconds: 2000), () {
-        if (mounted && _voiceListening) {
-          setState(() {
-            _amount = 750.0;
-            _amountController.text = '750';
-            _selectedCategory = 'Food & Dining';
-            _note = 'Spoke: Zomato dinner with friends';
-            _tags.add('Zomato');
-            _voiceListening = false;
-          });
-          _voiceWaveController.stop();
-          HapticFeedback.lightImpact();
-        }
-      });
-    } else {
-      _voiceWaveController.stop();
-    }
+  }
+
+  void _parseVoiceInput(String text) {
+    if (text.trim().isEmpty) return;
+    
+    final parser = ref.read(nlpParserServiceProvider);
+    final result = parser.parseCommand(text);
+
+    setState(() {
+      _amount = result.amount;
+      _amountController.text = result.amount > 0 ? result.amount.toStringAsFixed(0) : '0';
+      
+      if (_categories.any((c) => c['name'] == result.category)) {
+        _selectedCategory = result.category;
+      }
+      
+      _isIncome = result.isIncome;
+      _note = result.note;
+      
+      _tags.clear();
+      _tags.addAll(result.tags);
+      _receiptAttached = false;
+      _voiceListening = false;
+    });
+
+    _voiceWaveController.stop();
+    HapticFeedback.heavyImpact();
+    
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: AppTheme.elevatedCardBg,
+        duration: const Duration(seconds: 2),
+        content: Text(
+          'AI Parsed: ₹${result.amount.toStringAsFixed(0)} in ${result.category} (${result.isIncome ? "Income" : "Expense"})',
+          style: const TextStyle(color: AppTheme.accentCyan, fontWeight: FontWeight.bold),
+        ),
+      ),
+    );
   }
 
   void _attachReceipt() async {
@@ -564,20 +592,68 @@ class _AddTransactionBottomSheetState extends ConsumerState<AddTransactionBottom
                   ),
                   const SizedBox(height: 24),
 
-                  // Voice recognition active waveform canvas
+                  // Voice recognition active waveform canvas (Holographic Dynamic NLP Command Box)
                   if (_voiceListening) ...[
-                    const SizedBox(height: 12),
-                    VoiceWaveWidget(isActive: _voiceListening),
-                    const SizedBox(height: 12),
-                    const Center(
-                      child: Text(
-                        'Simulating Voice Capture: "Spent ₹750 at Zomato..."',
-                        style: TextStyle(
-                          color: AppTheme.accentCyan,
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.5,
-                        ),
+                    const SizedBox(height: 16),
+                    Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: AppTheme.elevatedCardBg,
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(color: AppTheme.accentCyan.withOpacity(0.3)),
+                        boxShadow: AppTheme.premiumGlow(AppTheme.accentCyan, opacity: 0.05, radius: 16),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text(
+                                'AI VOICE / TEXT NLP COMMAND',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 1.5,
+                                  color: AppTheme.accentCyan,
+                                ),
+                              ),
+                              VoiceWaveWidget(isActive: _voiceListening),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _voiceInputController,
+                            style: const TextStyle(color: AppTheme.textPrimary, fontSize: 13),
+                            maxLines: 2,
+                            decoration: InputDecoration(
+                              hintText: 'Speak or type (e.g. "Spent 1200 on fuel at Shell today")',
+                              hintStyle: const TextStyle(color: AppTheme.textSecondary, fontSize: 12),
+                              border: InputBorder.none,
+                              suffixIcon: IconButton(
+                                icon: const Icon(Icons.send_rounded, color: AppTheme.accentCyan, size: 20),
+                                onPressed: () => _parseVoiceInput(_voiceInputController.text),
+                              ),
+                            ),
+                            onSubmitted: _parseVoiceInput,
+                          ),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'OR TRY A QUICK DYNAMIC COMMAND CHIP:',
+                            style: TextStyle(fontSize: 8, color: AppTheme.textSecondary, fontWeight: FontWeight.bold, letterSpacing: 0.5),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              _buildVoiceChip('Spent 450 on Zomato lunch'),
+                              _buildVoiceChip('Paid 1200 on fuel at Shell'),
+                              _buildVoiceChip('Got salary credit of 75000'),
+                              _buildVoiceChip('Bought groceries at Amazon for 2300'),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -667,6 +743,28 @@ class _AddTransactionBottomSheetState extends ConsumerState<AddTransactionBottom
             fontWeight: FontWeight.bold,
             fontSize: 13,
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVoiceChip(String cmd) {
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.lightImpact();
+        _voiceInputController.text = cmd;
+        _parseVoiceInput(cmd);
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: AppTheme.cardBg,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: AppTheme.border),
+        ),
+        child: Text(
+          '"$cmd"',
+          style: const TextStyle(color: AppTheme.accentLight, fontSize: 9, fontWeight: FontWeight.w600),
         ),
       ),
     );
