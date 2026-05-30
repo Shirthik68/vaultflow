@@ -30,7 +30,7 @@ class _SubscriptionsScreenState extends ConsumerState<SubscriptionsScreen> {
   String _selectedCycle = 'Monthly';
   DateTime _nextPayment = DateTime.now().add(const Duration(days: 30));
 
-  final List<String> _billingCycles = ['Monthly', 'Yearly'];
+  final List<String> _billingCycles = ['Weekly', 'Monthly', 'Yearly'];
 
   @override
   void dispose() {
@@ -100,6 +100,14 @@ class _SubscriptionsScreenState extends ConsumerState<SubscriptionsScreen> {
                     if (val != null) {
                       setDialogState(() {
                         _selectedCycle = val;
+                        // Dynamically adjust initial date for premium user experience
+                        if (val == 'Weekly') {
+                          _nextPayment = DateTime.now().add(const Duration(days: 7));
+                        } else if (val == 'Monthly') {
+                          _nextPayment = DateTime.now().add(const Duration(days: 30));
+                        } else if (val == 'Yearly') {
+                          _nextPayment = DateTime.now().add(const Duration(days: 365));
+                        }
                       });
                     }
                   },

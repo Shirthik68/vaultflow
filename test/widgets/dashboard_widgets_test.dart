@@ -24,16 +24,16 @@ void main() {
         ),
       );
 
-      // Verify that Net Liquid Assets is shown
-      expect(find.text('NET LIQUID ASSETS'), findsOneWidget);
+      // Verify that Net Balance label is shown
+      expect(find.text('NET BALANCE'), findsOneWidget);
 
       // Verify that the Income and Spent labels exist
-      expect(find.text('INCOME'), findsOneWidget);
-      expect(find.text('SPENT'), findsOneWidget);
+      expect(find.text('Income'), findsOneWidget);
+      expect(find.text('Spent'), findsOneWidget);
 
-      // Verify that mock amounts are formatted and rendered
-      expect(find.text('₹90000.00'), findsOneWidget);
-      expect(find.text('₹35800.00'), findsOneWidget);
+      // Verify that mock amounts are formatted using compact notation (90000 -> 90.0K, 35800 -> 35.8K)
+      expect(find.text('₹90.0K'), findsOneWidget);
+      expect(find.text('₹35.8K'), findsOneWidget);
 
       // Settle any active tickers or animations
       await tester.pumpAndSettle(const Duration(seconds: 1));
@@ -107,9 +107,9 @@ void main() {
       expect(find.text('Zomato Lunch'), findsOneWidget);
       expect(find.text('Salary Credit'), findsOneWidget);
 
-      // Verify amounts and signs are present
-      expect(find.text('-₹450.00'), findsOneWidget);
-      expect(find.text('+80000.00'), findsOneWidget);
+      // Verify amounts and signs are present (rendered using integer currency symbols)
+      expect(find.text('-₹450'), findsOneWidget);
+      expect(find.text('+₹80000'), findsOneWidget);
 
       // Settle the spring transition stagger delays and animations completely
       await tester.pumpAndSettle(const Duration(seconds: 1));

@@ -69,41 +69,69 @@ class SubscriptionDetectorService {
       if (alreadySubscribed) return;
 
       // Analyze intervals
-      bool looksRecurring = false;
-      double typicalAmount = list.first.amount;
+      int weeklyMatches = 0;
       int monthlyMatches = 0;
+      int yearlyMatches = 0;
+      double typicalAmount = list.first.amount;
 
       for (int i = 0; i < list.length - 1; i++) {
         final days = list[i].date.difference(list[i + 1].date).inDays;
         final amountDiff = (list[i].amount - list[i + 1].amount).abs();
         final amountDiffPct = amountDiff / list[i].amount;
 
-        // Match monthly cycles (~27 to 33 days) with less than 5% price variance
-        if (days >= 26 && days <= 35 && amountDiffPct < 0.05) {
-          looksRecurring = true;
-          monthlyMatches++;
-          typicalAmount = list[i].amount; // Lock onto recurring amount
+        // Ensure price is consistent within 5% variance
+        if (amountDiffPct < 0.05) {
+          // Weekly: 6 to 9 days
+          if (days >= 6 && days <= 9) {
+            weeklyMatches++;
+            typicalAmount = list[i].amount;
+          }
+          // Monthly: 25 to 35 days
+          else if (days >= 25 && days <= 35) {
+            monthlyMatches++;
+            typicalAmount = list[i].amount;
+          }
+          // Yearly: 350 to 378 days
+          else if (days >= 350 && days <= 378) {
+            yearlyMatches++;
+            typicalAmount = list[i].amount;
+          }
         }
       }
 
-      if (looksRecurring && monthlyMatches >= 2) {
+      String? detectedCycle;
+      int incrementDays = 30;
+
+      // Classify recurring type
+      if (weeklyMatches >= 2) {
+        detectedCycle = 'Weekly';
+        incrementDays = 7;
+      } else if (monthlyMatches >= 2) {
+        detectedCycle = 'Monthly';
+        incrementDays = 30;
+      } else if (yearlyMatches >= 1) { // 1 match is enough for yearly cycles
+        detectedCycle = 'Yearly';
+        incrementDays = 365;
+      }
+
+      if (detectedCycle != null) {
         // Find best match in service dictionary to give premium icon/metadata
         final serviceMetadata = _detectServiceMetadata(key);
         
-        // Calculate next payment date based on last payment + 30 days
+        // Calculate next payment date based on last payment + interval increment
         final lastPaymentDate = list.first.date;
-        DateTime nextPayment = lastPaymentDate.add(const Duration(days: 30));
+        DateTime nextPayment = lastPaymentDate.add(Duration(days: incrementDays));
         
-        // If next payment would be in the past, roll it forward by another 30 days
+        // If next payment would be in the past, roll it forward until in the future
         while (nextPayment.isBefore(DateTime.now())) {
-          nextPayment = nextPayment.add(const Duration(days: 30));
+          nextPayment = nextPayment.add(Duration(days: incrementDays));
         }
 
         candidates.add(
           DetectedSubscription(
             name: serviceMetadata['name'] ?? _capitalize(key),
             amount: typicalAmount,
-            billingCycle: 'Monthly',
+            billingCycle: detectedCycle,
             nextPaymentDate: nextPayment,
             icon: serviceMetadata['icon'] ?? 'movie',
             transactionCategory: list.first.category,
