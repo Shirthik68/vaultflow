@@ -42,7 +42,7 @@ if ([string]::IsNullOrEmpty($status)) {
     git commit -m "chore: premium UI overhaul, status chips, animated empty states, and parallel cloud CI/CD"
 }
 
-# 4. Check for remote origin
+# 4. Check for remote origin & resolve SSH authentication blocks
 $remote = git remote get-url origin 2>$null
 if ($null -eq $remote) {
     Write-Host "`n[Action Required] A GitHub remote repository is not yet configured." -ForegroundColor Yellow
@@ -58,11 +58,27 @@ if ($null -eq $remote) {
         Exit 1
     }
     
+    # Auto-convert SSH to HTTPS if provided to avoid SSH key validation blockades
+    if ($repoUrl -match "^git@github\.com:") {
+        $repoUrl = $repoUrl -replace "^git@github\.com:", "https://github.com/"
+        Write-Host "SSH URL detected. Auto-converting to HTTPS for seamless pop-up credential login..." -ForegroundColor Yellow
+    }
+    
     git remote add origin $repoUrl
     $remote = $repoUrl
     Write-Host "[OK] Connected remote: origin -> $repoUrl" -ForegroundColor Green
 } else {
-    Write-Host "[OK] Remote repository detected: origin -> $remote" -ForegroundColor Green
+    # If the user has an existing SSH remote but fails on publickey auth, auto-convert it to HTTPS
+    if ($remote -match "^git@github\.com:") {
+        $convertedRemote = $remote -replace "^git@github\.com:", "https://github.com/"
+        Write-Host "Existing remote uses SSH (git@github.com). Auto-converting to HTTPS to enable" -ForegroundColor Yellow
+        Write-Host "seamless Git Credential Manager browser login popup..." -ForegroundColor Yellow
+        git remote set-url origin $convertedRemote
+        $remote = $convertedRemote
+        Write-Host "[OK] Converted remote: origin -> $remote" -ForegroundColor Green
+    } else {
+        Write-Host "[OK] Remote repository detected: origin -> $remote" -ForegroundColor Green
+    }
 }
 
 # 5. Push to GitHub to trigger automated iOS compile
@@ -73,6 +89,7 @@ if ([string]::IsNullOrEmpty($currentBranch)) {
 }
 
 Write-Host "`nPushing code to GitHub to trigger automated iOS compilation..." -ForegroundColor Yellow
+Write-Host "Note: If a login popup appears, please sign in via browser or authenticate using a Personal Access Token." -ForegroundColor Yellow
 git push -u origin $currentBranch --force
 
 if ($LASTEXITCODE -eq 0) {
@@ -89,5 +106,5 @@ if ($LASTEXITCODE -eq 0) {
     Write-Host "--> $githubUrl/actions" -ForegroundColor Cyan
     Write-Host "==========================================================" -ForegroundColor Green
 } else {
-    Write-Host "`n[Error] Failed to push code to GitHub. Please check your credentials/network and try running this script again." -ForegroundColor Red
+    Write-Host "`n[Error] Failed to push code to GitHub. Please verify your repository URL or try again." -ForegroundColor Red
 }
